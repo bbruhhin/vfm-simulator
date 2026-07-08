@@ -309,18 +309,19 @@ const LSQL=['Förderkonzept (F)TEM','Kaderstruktur & -förderung','Selektion Kad
 const TM=[['ba','Basisaufgaben'],['bs','Breitensport'],['sp','Sportpersonal'],['ls','Leistungssport + NASAK'],['ew','Verbandsentwicklung']];
 
 // ---- State ----
-let S={}, IST={}, OTH={}, curName='';
+let S={}, IST={}, OTH={}, QOFF={}, curName='';
 function clone(o){return JSON.parse(JSON.stringify(o));}
 
 // Berechnung aus einem Profil-Objekt
-function quantSum(p,t){
+function quantSumRaw(p,t){
  if(t==='ba')return bandPts(p.ba_mit,BANDS.ba_mit)+p.ba_sm+bandPts(p.ba_besch,BANDS.ba_besch)+p.ba_gesch+p.ba_spr+p.ba_liq+p.ba_anl+p.ba_sub+p.ba_eig;
  if(t==='bs')return bandPts(p.bs_aktiv,BANDS.bs_aktiv)+bandPts(p.bs_js,BANDS.bs_js)+bandPts(p.bs_ausser,BANDS.bs_ausser);
  if(t==='sp')return bandPts(p.sp_schl,BANDS.sp_schl)+bandPts(p.sp_tr,BANDS.sp_tr);
 }
+function quantSum(p,t){return quantSumRaw(p,t)+((QOFF&&QOFF[t])||0);}
 function qf(p,t){const q=QUAL[t];let er=0;q.labs.forEach((l,i)=>er+=p[t+'_q'][i]*q.w[i]);return 1+(er/q.max)*2;}
 function topfTotal(p,t){return quantSum(p,t)*qf(p,t);}
-function lsArtTotal(a){if(a.total!=null&&!a.q)return a.total;return a.q.reduce((s,x)=>s+x,0)*(1+a.ql.reduce((s,x)=>s+x,0)/27*2);}
+function lsArtTotal(a){if(a.total!=null&&!a.q)return a.total;return (a.q.reduce((s,x)=>s+x,0)+(a._qoff||0))*(1+a.ql.reduce((s,x)=>s+x,0)/27*2);}
 function lsKat(p){return p.ls.reduce((s,a)=>s+KAT(lsArtTotal(a)),0);}
 function ewScore(p){return KAT(topfTotal(p,'ba'))*20+KAT(topfTotal(p,'bs'))*5+KAT(topfTotal(p,'sp'))*40+lsKat(p)*25;}
 function payOf(p,t){
@@ -334,6 +335,10 @@ function istPay(t){return payOf(IST,t);}
 // Profil laden → OTHERS so setzen, dass Ist die offiziellen Beträge trifft
 function loadProfile(name,prof){
  curName=name; S=clone(prof); IST=clone(prof);
+ QOFF={ba:0,bs:0,sp:0};
+ ['ba','bs','sp'].forEach(t=>{const a=IST[t+'_qa'];if(a!=null&&!isNaN(a))QOFF[t]=a-quantSumRaw(IST,t);});
+ if(IST._lsqa&&IST.ls)IST.ls.forEach((a,idx)=>{const anc=IST._lsqa[idx];if(anc!=null&&!isNaN(anc))a._qoff=anc-a.q.reduce((s,x)=>s+x,0);});
+ if(IST._lsqa&&S.ls)S.ls.forEach((a,idx)=>{const anc=IST._lsqa[idx];if(anc!=null&&!isNaN(anc))a._qoff=anc-IST.ls[idx].q.reduce((s,x)=>s+x,0);});
  document.getElementById('simhead').style.display='';
  document.getElementById('simnotes').style.display='';
  document.querySelectorAll('.theowarn').forEach(e=>e.style.display='');
@@ -517,6 +522,7 @@ function renderPots(){
 /* ===== PDF-UPLOAD ===== */
 function pnum(s){return parseFloat(String(s).replace(/['\u2019]/g,''));}
 function gi(re,t,d){const m=t.match(re);return m?pnum(m[1]):d;}
+function giAll(src,t){const out=[];const r=new RegExp(src,'g');let m;while(m=r.exec(t))out.push(pnum(m[1]));return out;}
 function parsePdfText(t){
  const P={};
  P.name=(t.match(/Verbandsförderung:\s*(.+?)(?:\s*Key|\n|Dashboard)/)||[])[1]||'Hochgeladener Verband';P.name=P.name.trim();
@@ -537,6 +543,8 @@ function parsePdfText(t){
  P.sp_schl=gi(/Beschäftigungsgrade der Schlüsselfunktionen\s+([\d'\u2019]+)/,t,0);
  P.sp_tr=gi(/Trainer\*innen national\s+([\d'\u2019]+)/,t,0);
  P.sp_q=[gi(/Adäquate Besetzung der Schlüsselfunktionen\s+(\d)/,t,0),gi(/Trainer\*innen,?\s*Ausbildung\s+(\d)/,t,0),gi(/Förderung\s*(?:\(doppelt gewichtet\))?\s+(\d)/,t,0),gi(/Begleitung\s+(\d)/,t,0)];
+ const _qa=giAll("Punkte quantitativ\\s+([\\d.]+)\\s*/\\s*15",t);
+ P.sp_qa=_qa[0]; P.bs_qa=_qa[1]; P.ba_qa=_qa[2]; P._lsqa=_qa.slice(3);
  return P;
 }
 /* LS positionsbasiert: Namen aus 🎯-Markern, alle 13 Einzelkriterien je Sportart */
